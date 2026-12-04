@@ -1,11 +1,10 @@
-
 name: Build Maktabati APK
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'maktabati-source.zip'
+      - 'maktabati-v4-source.zip'
       - '.github/workflows/build-android.yml'
 
 permissions:
@@ -32,7 +31,7 @@ jobs:
 
       - name: Extract and build APK
         run: |
-          unzip -q maktabati-source.zip -d project
+          unzip -q maktabati-v4-source.zip -d project
           cd project/android
           gradle assembleDebug
 
