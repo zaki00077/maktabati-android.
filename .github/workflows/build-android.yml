@@ -1,91 +1,61 @@
+
 name: Build Maktabati Android APK
 
 on:
   workflow_dispatch:
   push:
-    branches: [ main, master ]
-  release:
-    types: [ published ]
+    branches:
+      - main
+      - master
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+
     steps:
-      - name: Checkout source
+      - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find or extract Android project
-        id: project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          # First look for an already-extracted Gradle project.
-          PROJECT_DIR="$(find . -path './.git' -prune -o -path './.android-build-src' -prune -o -type f -name settings.gradle -print -quit | xargs -r dirname)"
-
-          # If the repository contains the project ZIP (as in the uploaded screenshot),
-          # extract it and look for settings.gradle inside it.
-          if [ -z "$PROJECT_DIR" ]; then
-            ZIP_FILE="$(find . -maxdepth 3 -type f -name '*.zip' -not -path './.git/*' -print -quit)"
-            if [ -n "$ZIP_FILE" ]; then
-              echo "No extracted Gradle project found. Extracting: $ZIP_FILE"
-              mkdir -p .android-build-src
-              unzip -oq "$ZIP_FILE" -d .android-build-src
-              PROJECT_DIR="$(find .android-build-src -type f -name settings.gradle -print -quit | xargs -r dirname)"
-            fi
-          fi
-
-          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "::error::Could not find settings.gradle. Upload the ZIP project to the repository root, or extract its contents there."
-            echo "Files found in repository:"
-            find . -maxdepth 4 -type f -not -path './.git/*' | sort | head -200
-            exit 1
-          fi
-
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
-          echo "Gradle project found at: $PROJECT_DIR"
-
-      - name: Set up JDK 17
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
 
-      - name: Build debug APK
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: gradle --no-daemon :app:assembleDebug
-
-      - name: Build release APK
-        working-directory: ${{ steps.project.outputs.dir }}
-        run: gradle --no-daemon :app:assembleRelease
-
-      - name: Collect APKs
-        shell: bash
+      - name: Check Android project
         run: |
-          set -euo pipefail
-          mkdir -p output
-          cp "${{ steps.project.outputs.dir }}/app/build/outputs/apk/debug/app-debug.apk" output/Maktabati-debug.apk
-          cp "${{ steps.project.outputs.dir }}/app/build/outputs/apk/release/app-release-unsigned.apk" output/Maktabati-release-unsigned.apk
+          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
+            echo "ERROR: Android Gradle project not found!"
+            exit 1
+          fi
 
-      - name: Upload APK artifacts
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Find APK
+        run: |
+          APK=$(find . -type f -path "*/build/outputs/apk/*" -name "*.apk" | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+          mkdir -p output
+          cp "$APK" output/Maktabati.apk
+
+      - name: Upload Maktabati APK
         uses: actions/upload-artifact@v4
         with:
-          name: Maktabati-Android-APKs
-          path: output/*.apk
+          name: Maktabati-Android
+          path: output/Maktabati.apk
           if-no-files-found: error
-          retention-days: 30
-
-      - name: Attach APKs to GitHub Release
-        if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v2
-        with:
-          files: output/*.apk
           
